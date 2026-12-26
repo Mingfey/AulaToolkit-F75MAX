@@ -86,6 +86,13 @@ const api: AulaApi = {
     ipcRenderer.on(CH.MEDIA_PLAYBACK, h);
     return () => ipcRenderer.off(CH.MEDIA_PLAYBACK, h);
   },
+  setKeyWatch: (on) => ipcRenderer.send(CH.KEY_WATCH, on),
+  onKeyPress: (cb) => {
+    const h = (_e: unknown, vk: number): void => cb(vk);
+    ipcRenderer.on(CH.KEY_PRESS, h);
+    return () => ipcRenderer.off(CH.KEY_PRESS, h);
+  },
+  setLiveStreaming: (on) => ipcRenderer.send(CH.LIVE_STREAMING, on),
   onHwEvent: (cb) => {
     const h = (_e: unknown, ev: HwEvent): void => cb(ev);
     ipcRenderer.on(CH.DEVICE_HW_EVENT, h);

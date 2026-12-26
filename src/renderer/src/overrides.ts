@@ -4,11 +4,11 @@
 import { modelById } from '@shared/models';
 import { USER_LIGHT_MODE } from '@shared/protocols/aula04';
 import { acquireAudio, releaseAudio } from './audio';
-import { animationSource, rhythmSource, startLive, stopLive } from './liveEngine';
+import { animationSource, rhythmSource, startLive, stopLive, threeLayerSource } from './liveEngine';
 import { activeProfile, useStore } from './store';
 
-type Look = 'dark' | 'rhythm' | 'effect' | 'animation' | 'base';
-const LIVE: Look[] = ['rhythm', 'animation'];
+type Look = 'dark' | 'rhythm' | 'effect' | 'animation' | 'compositor' | 'base';
+const LIVE: Look[] = ['rhythm', 'animation', 'compositor'];
 
 const MUSIC_STOP_DELAY_MS = 3000; // players pause briefly between tracks
 
@@ -30,6 +30,7 @@ function wanted(modelId: string): Look {
   if (!model?.features.lighting || !file) return 'base';
   if (displayOff && model.features.displayBlackout && file.displayBlackout !== false) return 'dark';
   const usb = s.deviceFor(modelId)?.link === 'usb' && model.protocol === 'aula04';
+  if (file.liveEffect?.enabled && usb) return 'compositor';
   if (mediaPlaying && file.music?.enabled) return (file.music.kind ?? 'rhythm') === 'rhythm' && usb ? 'rhythm' : 'effect';
   if (file.keyAnimation?.enabled && file.keyAnimation.libraryId && usb) return 'animation';
   return 'base';
@@ -58,6 +59,11 @@ async function show(modelId: string, look: Look, force = false): Promise<void> {
     }
     // bar first, see above
     if (was === 'dark' && model.features.bar && k.barMode !== undefined) await s.call(modelId, 'setBarLight', k.barMode);
+    if (look === 'compositor' && file?.liveEffect) {
+      await acquireAudio();
+      startLive(modelId, threeLayerSource(modelId, file.liveEffect));
+      return;
+    }
     if (look === 'rhythm' && file?.music) {
       if (!(await acquireAudio())) s.toast(s.t('audioUnavailable'), 'error');
       startLive(modelId, rhythmSource(modelId, file.music));
@@ -81,7 +87,7 @@ async function show(modelId: string, look: Look, force = false): Promise<void> {
 async function leaveLive(modelId: string, was: Look): Promise<void> {
   if (!LIVE.includes(was)) return;
   await stopLive(modelId);
-  if (was === 'rhythm') releaseAudio();
+  if (was === 'rhythm' || was === 'compositor') releaseAudio();
   useStore.setState((st) => { const liveLight = { ...st.liveLight }; delete liveLight[modelId]; return { liveLight }; });
 }
 
@@ -124,9 +130,15 @@ export function registerOverrides(): void {
     }
     for (const id of Object.keys(s.settings)) {
       const a = s.settings[id], b = prev.settings[id];
-      if (a === b || (a?.music === b?.music && a?.keyAnimation === b?.keyAnimation && a?.displayBlackout === b?.displayBlackout)) continue;
+      if (a === b || (a?.music === b?.music && a?.keyAnimation === b?.keyAnimation && a?.liveEffect === b?.liveEffect && a?.displayBlackout === b?.displayBlackout)) continue;
       const look = wanted(id);
-      const edited = (look === 'rhythm' || look === 'effect') ? a?.music !== b?.music : look === 'animation' ? a?.keyAnimation !== b?.keyAnimation : false;
+      const edited = look === 'compositor'
+        ? a?.liveEffect !== b?.liveEffect
+        : (look === 'rhythm' || look === 'effect')
+          ? a?.music !== b?.music
+          : look === 'animation'
+            ? a?.keyAnimation !== b?.keyAnimation
+            : false;
       serial(() => show(id, look, edited));
     }
     // reconnected (or switched between cable and receiver)

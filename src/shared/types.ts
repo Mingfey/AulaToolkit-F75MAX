@@ -187,6 +187,28 @@ export interface Profile {
   mouse?: MouseProfile;
 }
 
+export interface LiveCompositorEffect {
+  enabled: boolean;
+  /** 0.25..2.5 rain speed multiplier */
+  rainSpeed?: number;
+  /** RGB tint for rain drops */
+  rainColor?: [number, number, number];
+  /** Whether a base/background colour is lit behind the rain/audio layers (false = #000000) */
+  bgEnabled?: boolean;
+  /** RGB base/background colour when bgEnabled is true */
+  bgColor?: [number, number, number];
+  /** RGB colour for key press ripples (default #FFFFFF) */
+  rippleColor?: [number, number, number];
+  /** Audio spectrum colour mode: multi-colour rainbow or custom solid/accent */
+  audioMode?: 'rainbow' | 'solid';
+  /** RGB colour when audioMode is 'solid' */
+  audioColor?: [number, number, number];
+  /** 10..150 % audio reactivity gain */
+  audioGain?: number;
+  /** 5..50 % noise gate threshold */
+  noiseGate?: number;
+}
+
 export interface DeviceSettingsFile {
   profiles: Profile[];
   activeProfile: string;
@@ -197,6 +219,7 @@ export interface DeviceSettingsFile {
   displayBlackout?: boolean;
   music?: MusicEffect;
   keyAnimation?: KeyAnimation;
+  liveEffect?: LiveCompositorEffect;
   batteries?: BatteryPacks;
 }
 

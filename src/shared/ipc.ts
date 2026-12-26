@@ -62,6 +62,9 @@ export const CH = {
   DISPLAY_POWER: 'display:power',
   MEDIA_WATCH: 'media:watch',
   MEDIA_PLAYBACK: 'media:playback',
+  KEY_WATCH: 'key:watch',
+  KEY_PRESS: 'key:press',
+  LIVE_STREAMING: 'live:streaming',
 } as const;
 
 export interface AppPrefs {
@@ -187,6 +190,9 @@ export interface AulaApi {
   onDisplayPower(cb: (state: DisplayPowerState) => void): () => void;
   setMediaWatch(on: boolean): void;
   onMediaPlayback(cb: (state: MediaPlaybackState) => void): () => void;
+  setKeyWatch(on: boolean): void;
+  onKeyPress(cb: (vkCode: number) => void): () => void;
+  setLiveStreaming(on: boolean): void;
   /** OSD window only: payload to display. */
   onOsd(cb: (p: OsdPayload) => void): () => void;
   /** CLI bridge: requests from the `aula` command, answered with cliReply. */

@@ -35,6 +35,7 @@ import { ensureCliOnPath } from './cliPath';
 import { applyAutostartTask } from './autostartTask';
 import { watchDisplayPower } from './displayPower';
 import { setMediaWatch, stopMediaWatch } from './mediaPlayback';
+import { setKeyWatch, stopKeyWatch } from './keyWatch';
 
 declare const __BUILD_STAMP__: string;
 const BUILD_STAMP = typeof __BUILD_STAMP__ === 'string' ? __BUILD_STAMP__ : 'dev';
@@ -71,7 +72,9 @@ async function applyVendorBlock(): Promise<void> {
     }
   } catch { /* best effort */ } finally { vendorBusy = false; }
 }
-manager.watchPaused = () => vendorRunning;
+let liveStreaming = false;
+manager.watchPaused = () => vendorRunning || liveStreaming;
+manager.liveStreaming = () => liveStreaming;
 // Same USB ids, no telling name (the dongle): the one last connected over USB, where the name says
 // which it is; else the one set up, the S75 Pro if both or none.
 manager.pickShared = (c) => {
@@ -525,6 +528,10 @@ function registerIpc(): void {
     manager.addLog('i', `media ${state}`);
     win?.webContents.send(CH.MEDIA_PLAYBACK, state);
   }, (message) => manager.addLog('!', message)));
+  ipcMain.on(CH.KEY_WATCH, (_e, on: boolean) => setKeyWatch(on, (vk) => {
+    win?.webContents.send(CH.KEY_PRESS, vk);
+  }, (message) => manager.addLog('!', message)));
+  ipcMain.on(CH.LIVE_STREAMING, (_e, on: boolean) => { liveStreaming = on; });
   ipcMain.on(CH.OSD_SHOW, (_e, p: OsdPayload) => { if (prefs.osd) showOsd(p); });
   ipcMain.on(CH.FLYOUT_SIZE, (_e, h: number) => {
     if (h < 40) return; // not laid out yet
@@ -587,6 +594,6 @@ if (!gotLock) {
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
 
-  app.on('before-quit', () => { quitting = true; globalShortcut.unregisterAll(); stopDisplayPowerWatch?.(); stopMediaWatch(); void manager.stop(); });
+  app.on('before-quit', () => { quitting = true; globalShortcut.unregisterAll(); stopDisplayPowerWatch?.(); stopMediaWatch(); stopKeyWatch(); void manager.stop(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 }

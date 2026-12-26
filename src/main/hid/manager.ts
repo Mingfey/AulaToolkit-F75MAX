@@ -27,6 +27,7 @@ export class DeviceManager extends EventEmitter {
   /** Whether a window that shows live lighting is on screen; drivers poll faster while it is. */
   liveViewActive: () => boolean = () => true;
   watchPaused: () => boolean = () => false;
+  liveStreaming: () => boolean = () => false;
   private scanTimer: NodeJS.Timeout | null = null;
   private statusTimer: NodeJS.Timeout | null = null;
   private lastSignature = '';
@@ -80,13 +81,38 @@ export class DeviceManager extends EventEmitter {
     this.emit('log', e);
   }
 
+  private flatFrames = new WeakMap<Driver, Record<number, [number, number, number]>>();
+
   async call(key: string, method: string, args: unknown[]): Promise<unknown> {
     const d = this.drivers.get(key);
     if (!d) throw new Error('Device not connected');
     try {
+      if (method === 'setLiveLight' && args[0] instanceof Uint8Array) {
+        const flat = args[0];
+        const keys = d.model.layout ?? [];
+        let rec = this.flatFrames.get(d);
+        if (!rec) {
+          rec = {};
+          for (const k of keys) rec[k.code] = [0, 0, 0];
+          this.flatFrames.set(d, rec);
+        }
+        for (let i = 0; i < keys.length; i++) {
+          const o = i * 3;
+          const slot = rec[keys[i].code];
+          slot[0] = flat[o];
+          slot[1] = flat[o + 1];
+          slot[2] = flat[o + 2];
+        }
+        return await d.call(method, [rec]);
+      }
       return await d.call(method, args);
     } catch (e) {
-      this.addLog('!', `${method}: ${(e as Error).message}`, key);
+      const msg = (e as Error).message;
+      if (method === 'setLiveLight' && /live frame refused/i.test(msg)) {
+        this.addLog('!', `${method}: ${msg}`, key);
+        return { ok: false, refused: true };
+      }
+      this.addLog('!', `${method}: ${msg}`, key);
       throw e;
     }
   }
@@ -115,6 +141,7 @@ export class DeviceManager extends EventEmitter {
 
   private async scan(force: boolean): Promise<void> {
     if (this.scanning) return;
+    if (!force && this.liveStreaming() && this.drivers.size > 0) return;
     this.scanning = true;
     try {
       const devices = listDevices();
@@ -213,7 +240,10 @@ export class DeviceManager extends EventEmitter {
     }
   }
 
-  private async refreshAll(): Promise<void> { await this.refresh(...this.drivers.keys()); }
+  private async refreshAll(): Promise<void> {
+    if (this.liveStreaming() && this.drivers.size > 0) return;
+    await this.refresh(...this.drivers.keys());
+  }
 
   private emitDevices(): void { this.emit('devices', this.getStatuses()); }
 }

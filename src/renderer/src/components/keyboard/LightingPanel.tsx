@@ -9,8 +9,8 @@ import { KeyboardView } from './KeyboardView';
 import { imageFor } from '../../assets';
 import { useEffectPreview } from '../../effects';
 import { LibraryGrid } from '../LibraryGrid';
-import { MUSIC_DEFAULTS, animationSource } from '../../liveEngine';
-import type { DeviceModel, KeyAnimation, MusicEffect } from '@shared/types';
+import { COMPOSITOR_DEFAULTS, MUSIC_DEFAULTS, animationSource, triggerLiveBurst } from '../../liveEngine';
+import type { DeviceModel, KeyAnimation, LiveCompositorEffect, MusicEffect } from '@shared/types';
 
 // live frames only on aula04 keyboards with per-key LEDs
 const liveCapable = (m: DeviceModel): boolean => m.protocol === 'aula04' && !!m.features.perkey;
@@ -114,11 +114,13 @@ export const LightingPanel = ({ modelId }: { modelId: string }) => {
   const deviceLight = useStore((s) => s.liveLight[modelId]);
   const liveColors = useLiveColors(device?.link === 'usb' ? deviceLight : undefined);
   const anim = useStore((s) => s.settings[modelId]?.keyAnimation);
+  const liveFx = useStore((s) => s.settings[modelId]?.liveEffect);
   const animPreview = useAnimationPreview(modelId, liveCapable(model) ? anim : undefined);
   if (!kb) return null;
   const perKey = kb.lighting.mode === USER_LIGHT_MODE;
   const caps = perKey ? CAP.BRIGHTNESS : cur?.caps ?? 0;
-  const animating = !!anim?.enabled && device?.link === 'usb' && liveCapable(model);
+  const liveFxActive = !!liveFx?.enabled && device?.link === 'usb' && liveCapable(model);
+  const animating = (!!anim?.enabled || liveFxActive) && device?.link === 'usb' && liveCapable(model);
   const showLive = !!liveColors && device?.link === 'usb' && (!perKey || animating);
 
   const setL = (patch: Partial<typeof kb.lighting>): void => update(modelId, (p) => { if (p.keyboard) Object.assign(p.keyboard.lighting, patch); }, 'lighting');
@@ -137,7 +139,7 @@ export const LightingPanel = ({ modelId }: { modelId: string }) => {
           <KeyboardView
             keys={model.layout ?? []}
             colors={previewColors}
-            onKey={perKey ? paintKey : undefined}
+            onKey={perKey ? paintKey : liveFxActive ? (code) => triggerLiveBurst(modelId, code) : undefined}
             glow={perKey ? undefined : rgbToHex(kb.lighting.color)}
             dimUnpainted={perKey}
             photo={model.topImage ? { src: imageFor(model.topImage.id), width: model.topImage.width, height: model.topImage.height } : undefined}
@@ -204,6 +206,7 @@ export const LightingPanel = ({ modelId }: { modelId: string }) => {
           </Card>
         )}
         <MusicCard modelId={modelId} />
+        {liveCapable(model) && <ThreeLayerCard modelId={modelId} />}
       </div>
     </div>
   );
@@ -252,6 +255,51 @@ const MusicCard = ({ modelId }: { modelId: string }) => {
         </>
       )}
       {cur.enabled && kind === 'effect' && effectPicker(t('effect'))}
+    </Card>
+  );
+};
+
+const ThreeLayerCard = ({ modelId }: { modelId: string }) => {
+  const t = useT();
+  const tn = useTn();
+  const liveFx = useStore((s) => s.settings[modelId]?.liveEffect);
+  const setLiveFx = useStore((s) => s.setLiveEffect);
+  const dev = useStore((s) => s.deviceFor(modelId));
+  const cur: LiveCompositorEffect = { enabled: false, ...COMPOSITOR_DEFAULTS, ...liveFx };
+  const set = (patch: Partial<LiveCompositorEffect>): void => setLiveFx(modelId, { ...cur, ...patch });
+  return (
+    <Card title={tn('3-Layer Live (Rain + Ripple + Audio)')}>
+      <Toggle
+        label={tn('3-Layer Live')}
+        hint={tn('Vertical rain base, traveling key ripples globally, and exclusive multi-band audio spectrum.')}
+        on={cur.enabled}
+        onChange={(v) => set({ enabled: v })}
+      />
+      {cur.enabled && dev && dev.link !== 'usb' && (
+        <div className="flex items-center gap-2 text-sm py-2" style={{ color: 'var(--color-warn)' }}><Cable size={16} className="shrink-0" />{t('needsCable')}</div>
+      )}
+      {cur.enabled && (
+        <>
+          <ColorField value={cur.rainColor ?? COMPOSITOR_DEFAULTS.rainColor!} onChange={(c) => set({ rainColor: c })} label={tn('Rain colour')} />
+          <Slider label={tn('Rain speed')} min={0.25} max={2.5} step={0.25} value={cur.rainSpeed ?? 1} format={(v) => `${v}×`} onChange={(v) => set({ rainSpeed: v })} />
+          <Toggle label={tn('Background colour')} on={!!cur.bgEnabled} onChange={(v) => set({ bgEnabled: v })} />
+          {cur.bgEnabled && <ColorField value={cur.bgColor ?? COMPOSITOR_DEFAULTS.bgColor!} onChange={(c) => set({ bgColor: c })} label={tn('Background colour')} />}
+          <ColorField value={cur.rippleColor ?? COMPOSITOR_DEFAULTS.rippleColor!} onChange={(c) => set({ rippleColor: c })} label={tn('Key ripple colour')} />
+          <div className="py-2 flex items-center justify-between gap-4">
+            <span className="text-sm">{tn('Audio colour')}</span>
+            <Segmented
+              value={cur.audioMode ?? 'rainbow'}
+              onChange={(v) => set({ audioMode: v })}
+              options={[{ value: 'rainbow', label: tn('Spectrum cycle') }, { value: 'solid', label: tn('Custom') }]}
+            />
+          </div>
+          {(cur.audioMode ?? 'rainbow') === 'solid' && (
+            <ColorField value={cur.audioColor ?? COMPOSITOR_DEFAULTS.audioColor!} onChange={(c) => set({ audioColor: c })} label={tn('Audio accent colour')} />
+          )}
+          <Slider label={tn('Audio reactivity')} min={10} max={150} step={10} value={cur.audioGain ?? 100} format={pct} onChange={(v) => set({ audioGain: v })} />
+          <Slider label={tn('Noise gate')} min={5} max={50} step={5} value={cur.noiseGate ?? 18} format={pct} onChange={(v) => set({ noiseGate: v })} />
+        </>
+      )}
     </Card>
   );
 };

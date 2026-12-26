@@ -16,6 +16,8 @@ extraResources:
     to: display-watch.ps1
   - from: resources/media-watch.ps1
     to: media-watch.ps1
+  - from: resources/key-watch.ps1
+    to: key-watch.ps1
   - from: resources/vendor-restore.ps1
     to: vendor-restore.ps1
   - from: resources/cli
