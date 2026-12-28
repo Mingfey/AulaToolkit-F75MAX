@@ -172,6 +172,7 @@ interface RippleWave {
 const RIPPLE_MS = 460;
 const RIPPLE_ATTACK_MS = 16;
 const RIPPLE_ORIGIN_FADE_MS = 100;
+const AUDIO_TRIGGER_DELAY_MS = 400;
 const AUDIO_HOLD_MS = 1200;
 
 const lerpRgb = (a: Rgb, b: Rgb, t: number): Rgb => [
@@ -271,6 +272,7 @@ export function createThreeLayerCompositor(keys: KeyDef[], opts: CompositorOptio
   const rippleWeights = new Map<number, number>();
   let audioActive = false;
   let audioBlend = 0;
+  let audioAboveSince: number | null = null;
   let lastAudioAt = -Infinity;
   let lastNow: number | null = null;
   let cycleHue = 195;
@@ -308,9 +310,13 @@ export function createThreeLayerCompositor(keys: KeyDef[], opts: CompositorOptio
 
     if (peak > 0.02) {
       lastAudioAt = now;
-      audioActive = true;
-    } else if (audioActive && now - lastAudioAt > AUDIO_HOLD_MS) {
-      audioActive = false;
+      if (audioAboveSince === null) audioAboveSince = now;
+      if (now - audioAboveSince >= AUDIO_TRIGGER_DELAY_MS) audioActive = true;
+    } else {
+      audioAboveSince = null;
+      if (audioActive && now - lastAudioAt > AUDIO_HOLD_MS) {
+        audioActive = false;
+      }
     }
 
     if (audioActive) audioBlend = Math.min(1, audioBlend + dt * 14);

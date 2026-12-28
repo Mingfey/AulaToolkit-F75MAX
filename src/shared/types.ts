@@ -207,6 +207,8 @@ export interface LiveCompositorEffect {
   audioGain?: number;
   /** 5..50 % noise gate threshold */
   noiseGate?: number;
+  /** Only react to audio when SMTC reports media playing (default true) */
+  musicOnly?: boolean;
 }
 
 export interface DeviceSettingsFile {

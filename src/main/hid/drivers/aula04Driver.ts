@@ -295,35 +295,54 @@ export class Aula04Driver implements Driver {
     });
   }
 
+  private liveInFlight = false;
+
+  private logBusy(reason: string): void {
+    this.liveBusy++;
+    if (Date.now() - this.liveBusyLogged > 10_000) {
+      this.ctx.log('!', `live frames skipped, keyboard busy: ${this.liveBusy} (${reason})`);
+      this.liveBusy = 0;
+      this.liveBusyLogged = Date.now();
+    }
+  }
+
   // live frame, see liveLightBlock. usb only, not logged (runs every frame)
-  setLiveLight(colors: Record<number, [number, number, number]>): Promise<boolean> {
-    if (this.link !== 'usb') return Promise.reject(new Error('Live lighting needs the USB cable'));
-    return this.port.exclusive(async () => {
-      const main = this.ports.main!;
-      // 0xff = busy, happens now and then. retry twice, then drop the frame
-      let ack: Uint8Array = new Uint8Array(0);
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (attempt) await waitPrecise(20);
+  async setLiveLight(colors: Record<number, [number, number, number]>): Promise<boolean> {
+    if (this.link !== 'usb') throw new Error('Live lighting needs the USB cable');
+    if (this.liveInFlight || this.port.busy) {
+      this.logBusy('lock');
+      return false;
+    }
+    this.liveInFlight = true;
+    const t0 = Date.now();
+    try {
+      return await this.port.exclusive(async () => {
+        const main = this.ports.main!;
         await main.sendFeature(0, P.command(P.OP.LIVE_LIGHT, 0, P.LIVE_PACKETS));
         await waitPrecise(5);
-        ack = (await main.getFeature(0, 65)).subarray(1);
-        if (ack[1] !== P.OP.LIVE_LIGHT || ack[3] !== 0xff) break;
-      }
-      if (ack[1] === P.OP.LIVE_LIGHT && ack[3] === 0xff) {
-        this.liveBusy++;
-        if (Date.now() - this.liveBusyLogged > 10_000) { this.ctx.log('!', `live frames skipped, keyboard busy: ${this.liveBusy}`); this.liveBusy = 0; this.liveBusyLogged = Date.now(); }
-        return false;
-      }
-      if (ack[1] !== P.OP.LIVE_LIGHT || ack[3] !== 0x01) throw new Error(`live frame refused (${hex(ack, 8)})`);
-      const block = P.liveLightBlock(this.keys, colors);
-      for (let i = 0; i < block.length; i += 64) await main.sendFeature(0, block.subarray(i, i + 64));
-      await waitPrecise(5);
-      // END sometimes answers 0xff too, the official driver ignores it
-      await main.sendFeature(0, P.command(P.OP.END));
-      await waitPrecise(5);
-      await main.getFeature(0, 65);
-      return true;
-    });
+        const ack = (await main.getFeature(0, 65)).subarray(1);
+        if (ack[1] === P.OP.LIVE_LIGHT && ack[3] === 0xff) {
+          this.logBusy('0xff-busy');
+          return false;
+        }
+        if (ack[1] !== P.OP.LIVE_LIGHT || ack[3] !== 0x01) throw new Error(`live frame refused (${hex(ack, 8)})`);
+        const block = P.liveLightBlock(this.keys, colors);
+        for (let i = 0; i < block.length; i += 64) {
+          if (i > 0) await waitPrecise(1);
+          await main.sendFeature(0, block.subarray(i, i + 64));
+        }
+        await waitPrecise(5);
+        // END sometimes answers 0xff too, the official driver ignores it
+        await main.sendFeature(0, P.command(P.OP.END));
+        await waitPrecise(5);
+        await main.getFeature(0, 65);
+        const elapsed = Date.now() - t0;
+        if (elapsed > 400) this.logBusy(`timeout after ${elapsed}ms`);
+        return true;
+      });
+    } finally {
+      this.liveInFlight = false;
+    }
   }
 
   setSettings(s: Record<string, number>): Promise<void> {

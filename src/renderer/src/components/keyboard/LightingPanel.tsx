@@ -298,6 +298,7 @@ const ThreeLayerCard = ({ modelId }: { modelId: string }) => {
           )}
           <Slider label={tn('Audio reactivity')} min={10} max={150} step={10} value={cur.audioGain ?? 100} format={pct} onChange={(v) => set({ audioGain: v })} />
           <Slider label={tn('Noise gate')} min={5} max={50} step={5} value={cur.noiseGate ?? 18} format={pct} onChange={(v) => set({ noiseGate: v })} />
+          <Toggle label={tn('Music only')} hint={tn('Only react to audio while a media player is playing.')} on={cur.musicOnly ?? true} onChange={(v) => set({ musicOnly: v })} />
         </>
       )}
     </Card>

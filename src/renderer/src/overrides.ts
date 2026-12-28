@@ -4,7 +4,7 @@
 import { modelById } from '@shared/models';
 import { USER_LIGHT_MODE } from '@shared/protocols/aula04';
 import { acquireAudio, releaseAudio } from './audio';
-import { animationSource, rhythmSource, startLive, stopLive, threeLayerSource } from './liveEngine';
+import { animationSource, rhythmSource, setMediaPlayingState, startLive, stopLive, threeLayerSource } from './liveEngine';
 import { activeProfile, useStore } from './store';
 
 type Look = 'dark' | 'rhythm' | 'effect' | 'animation' | 'compositor' | 'base';
@@ -98,7 +98,7 @@ function syncAll(): void {
   });
 }
 
-const musicWanted = (): boolean => Object.values(useStore.getState().settings).some((f) => f?.music?.enabled);
+const musicWanted = (): boolean => Object.values(useStore.getState().settings).some((f) => f?.music?.enabled || (f?.liveEffect?.enabled && f.liveEffect.musicOnly !== false));
 
 export function registerOverrides(): void {
   window.aula.onDisplayPower((state) => {
@@ -108,6 +108,7 @@ export function registerOverrides(): void {
   });
 
   window.aula.onMediaPlayback((state) => {
+    setMediaPlayingState(state === 'playing');
     clearTimeout(stopTimer);
     if (state === 'playing') {
       if (!mediaPlaying) { mediaPlaying = true; syncAll(); }
@@ -126,7 +127,7 @@ export function registerOverrides(): void {
     if (want !== watching) {
       watching = want;
       window.aula.setMediaWatch(want);
-      if (!want) { clearTimeout(stopTimer); mediaPlaying = false; }
+      if (!want) { clearTimeout(stopTimer); mediaPlaying = false; setMediaPlayingState(false); }
     }
     for (const id of Object.keys(s.settings)) {
       const a = s.settings[id], b = prev.settings[id];

@@ -426,6 +426,7 @@ function registerIpc(): void {
   });
   // Bluetooth state comes from Windows, poll it every minute
   const pollBluetooth = (): void => {
+    if (liveStreaming) return;
     void readBluetoothBatteries().then((list) => {
       battery.recordBluetooth(list, manager.getStatuses());
       bluetoothState = Object.fromEntries(list.map((b) => [b.modelId, { connected: b.connected, pct: b.pct }]));

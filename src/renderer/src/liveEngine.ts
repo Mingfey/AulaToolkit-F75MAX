@@ -1,19 +1,20 @@
 // Streams live frames (setLiveLight, op 0x20) to a keyboard, one loop per keyboard. Frames also go to
 // store.liveLight for the keyboard picture since the LED read-back pauses while we write.
 import { modelById } from '@shared/models';
-import { BACKGROUNDS, RHYTHM_SCHEMES, createThreeLayerCompositor, keyCells, renderBars, sampleKeys, settle, type Frame } from '@shared/liveLighting';
+import { BACKGROUNDS, BAR_COLUMNS, RHYTHM_SCHEMES, createThreeLayerCompositor, keyCells, renderBars, sampleKeys, settle, type Frame } from '@shared/liveLighting';
 import { hidFromDomCode, hidFromVkCode } from '@shared/keycodes';
 import type { KeyAnimation, KeyDef, LiveCompositorEffect, MusicEffect } from '@shared/types';
 import { audioLevels } from './audio';
 import { decodeImage, drawInto } from './media';
 import { useStore } from './store';
 
-const MIN_FRAME_GAP_MS = 40; // ~25 fps max so S75 Pro / F75 Pro Max firmware never floods
-const BREATH_MS = 12; // minimum breathing room after each completed HID write
-const REFUSAL_COOLDOWN_MS = 200; // cooldown when keyboard returns live frame refused or stalls >400ms
+const MIN_FRAME_GAP_MS = 55; // ~18 fps max so F75 Pro Max MCU (with TFT screen) is never flooded
+const BREATH_MS = 15; // minimum breathing room after each completed HID write
+const BUSY_COOLDOWN_MS = 100; // short cooldown when keyboard reports busy/lock/timeout
+const REFUSAL_COOLDOWN_MS = 150; // cooldown when keyboard returns live frame refused or stalls >400ms
 const STALL_WARN_MS = 150;
 const STALL_COOLDOWN_MS = 400;
-const DIFF_THRESHOLD = 2; // skip USB HID send when no channel changed by > 2
+const DIFF_THRESHOLD = 0; // skip USB HID send when rendered buffer is identical to last sent frame
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export type SourceFrame = Frame | Uint8Array;
@@ -75,6 +76,7 @@ function scheduleNext(modelId: string, loop: Loop, source: Source, delayMs: numb
 
 let refusalStreak = 0;
 let lastRefusalLogAt = 0;
+let lastReinitAt = 0;
 
 async function stepAndSchedule(modelId: string, loop: Loop, source: Source): Promise<void> {
   if (loop.stop || loop.isSending) return;
@@ -121,8 +123,9 @@ async function stepAndSchedule(modelId: string, loop: Loop, source: Source): Pro
         lastRefusalLogAt = Date.now();
         window.aula.addLog(`live frame refused (${modelId}, #${refusalStreak})`);
       }
-      if (refusalStreak >= 2) {
+      if (refusalStreak >= 3 && Date.now() - lastReinitAt > 2000) {
         refusalStreak = 0;
+        lastReinitAt = Date.now();
         window.aula.addLog(`live lighting re-init (${modelId}) after consecutive refusals`);
         await window.aula.call(dev.key, 'setUserLight', {}, 5).catch(() => undefined);
       }
@@ -142,6 +145,9 @@ async function stepAndSchedule(modelId: string, loop: Loop, source: Source): Pro
       if (hidWriteMs > STALL_COOLDOWN_MS) {
         loop.pendingWake = false;
         nextDelay = REFUSAL_COOLDOWN_MS;
+      } else if (!taken) {
+        loop.pendingWake = false;
+        nextDelay = BUSY_COOLDOWN_MS;
       } else {
         const elapsed = performance.now() - t0;
         nextDelay = loop.pendingWake ? BREATH_MS : Math.max(BREATH_MS, MIN_FRAME_GAP_MS - elapsed);
@@ -156,8 +162,9 @@ async function stepAndSchedule(modelId: string, loop: Loop, source: Source): Pro
         lastRefusalLogAt = Date.now();
         window.aula.addLog(`live frame refused (${modelId}, #${refusalStreak}): ${msg}`);
       }
-      if (refusalStreak >= 2) {
+      if (refusalStreak >= 3 && Date.now() - lastReinitAt > 2000) {
         refusalStreak = 0;
+        lastReinitAt = Date.now();
         window.aula.addLog(`live lighting re-init (${modelId}) after consecutive refusals`);
         await window.aula.call(dev.key, 'setUserLight', {}, 5).catch(() => undefined);
       }
@@ -220,6 +227,10 @@ export async function stopLive(modelId: string): Promise<void> {
 
 const keysOf = (modelId: string): KeyDef[] => (modelById(modelId)?.layout ?? []) as KeyDef[];
 
+let isMediaPlaying = false;
+export function setMediaPlayingState(playing: boolean): void { isMediaPlaying = playing; }
+const emptyBands = new Array<number>(BAR_COLUMNS).fill(0);
+
 export const COMPOSITOR_DEFAULTS: Omit<LiveCompositorEffect, 'enabled'> = {
   rainSpeed: 1,
   rainColor: [35, 165, 255],
@@ -230,6 +241,7 @@ export const COMPOSITOR_DEFAULTS: Omit<LiveCompositorEffect, 'enabled'> = {
   audioColor: [0, 230, 255],
   audioGain: 100,
   noiseGate: 18,
+  musicOnly: true,
 };
 
 export function threeLayerSource(modelId: string, cfg: LiveCompositorEffect): Source {
@@ -293,8 +305,10 @@ export function threeLayerSource(modelId: string, cfg: LiveCompositorEffect): So
   window.aula.setKeyWatch(true);
   burstHandlers.set(modelId, fire);
 
+  const musicOnly = cfg.musicOnly ?? COMPOSITOR_DEFAULTS.musicOnly ?? true;
   const fn: Source = (now) => {
-    compositor.renderFlat(now, audioLevels(1), flatBuf);
+    const bands = musicOnly && !isMediaPlaying ? emptyBands : audioLevels(1);
+    compositor.renderFlat(now, bands, flatBuf);
     return flatBuf;
   };
   fn.noStoreUpdate = true;
